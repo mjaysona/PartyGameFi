@@ -1,0 +1,273 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#0f172a" />
+  <title>PartyGameFi — Offline PWA Test</title>
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png" />
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #0f172a;
+      --card: #1e293b;
+      --border: #334155;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --ok: #22c55e;
+      --warn: #f59e0b;
+      --bad: #ef4444;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100dvh;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      display: flex;
+      justify-content: center;
+      padding: 20px 16px 40px;
+    }
+    main {
+      width: 100%;
+      max-width: 420px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+    h1 {
+      margin: 0;
+      font-size: 1.4rem;
+      letter-spacing: -0.02em;
+    }
+    p.sub {
+      margin: 4px 0 0;
+      font-size: 0.9rem;
+      color: var(--muted);
+    }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 0.95rem;
+    }
+    .badge {
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 0.8rem;
+      font-weight: 600;
+    }
+    .ok { background: rgba(34, 197, 94, 0.18); color: #86efac; }
+    .warn { background: rgba(245, 158, 11, 0.18); color: #fcd34d; }
+    .bad { background: rgba(239, 68, 68, 0.18); color: #fca5a5; }
+    .count {
+      font-size: 3.5rem;
+      font-weight: 700;
+      text-align: center;
+      line-height: 1;
+      padding: 12px 0 4px;
+      font-variant-numeric: tabular-nums;
+    }
+    .meta {
+      text-align: center;
+      font-size: 0.82rem;
+      color: var(--muted);
+    }
+    .actions {
+      display: flex;
+      gap: 10px;
+    }
+    button {
+      flex: 1;
+      border: 0;
+      border-radius: 12px;
+      padding: 14px 16px;
+      font-size: 1rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: transform 0.06s ease, opacity 0.15s ease;
+    }
+    button:active { transform: scale(0.98); }
+    .primary { background: var(--accent); color: #082f49; }
+    .secondary { background: #334155; color: var(--text); }
+    .install-btn { background: var(--ok); color: #052e16; display: none; }
+    ol {
+      margin: 0;
+      padding-left: 20px;
+      color: var(--muted);
+      font-size: 0.88rem;
+      line-height: 1.55;
+    }
+    ol li + li { margin-top: 4px; }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <h1>PartyGameFi Offline Test</h1>
+      <p class="sub">PWA offline + localStorage smoke test</p>
+    </header>
+
+    <section class="card">
+      <div class="row">
+        <span>Network</span>
+        <span id="net-badge" class="badge warn">Checking...</span>
+      </div>
+      <div class="row">
+        <span>Offline Cache (SW)</span>
+        <span id="sw-badge" class="badge warn">Checking...</span>
+      </div>
+      <div class="row">
+        <span>Display Mode</span>
+        <span id="mode-badge" class="badge warn">Browser</span>
+      </div>
+      <button id="install-btn" class="install-btn" type="button">Install App to Home Screen</button>
+    </section>
+
+    <section class="card">
+      <div class="row">
+        <span>Persistent Test Counter</span>
+        <span class="badge ok">localStorage</span>
+      </div>
+      <div id="count" class="count">0</div>
+      <div id="last-saved" class="meta">Not saved yet</div>
+      <div class="actions">
+        <button id="inc-btn" class="primary" type="button">+1 Save</button>
+        <button id="reset-btn" class="secondary" type="button">Reset</button>
+      </div>
+    </section>
+
+    <section class="card">
+      <strong>How to verify on Poco X8 Pro:</strong>
+      <ol>
+        <li>Wait until <strong>Offline Cache (SW)</strong> says <strong>Ready</strong>.</li>
+        <li>Tap <strong>Install App</strong> (or Chrome menu &#8942; &rarr; <em>Add to Home screen / Install app</em>).</li>
+        <li>Turn on <strong>Airplane Mode</strong>.</li>
+        <li>Close Chrome completely and open <strong>PartyGameFi</strong> from your Home screen.</li>
+        <li>Tap <strong>+1 Save</strong>, close the app completely, reopen it, and confirm your number is still there.</li>
+      </ol>
+    </section>
+  </main>
+
+  <script>
+    const STORAGE_KEY = "partygamefi_smoke_test_v1";
+
+    const netBadge = document.getElementById("net-badge");
+    const swBadge = document.getElementById("sw-badge");
+    const modeBadge = document.getElementById("mode-badge");
+    const installBtn = document.getElementById("install-btn");
+    const countEl = document.getElementById("count");
+    const lastSavedEl = document.getElementById("last-saved");
+    const incBtn = document.getElementById("inc-btn");
+    const resetBtn = document.getElementById("reset-btn");
+
+    function updateNetwork() {
+      if (navigator.onLine) {
+        netBadge.textContent = "Online";
+        netBadge.className = "badge ok";
+      } else {
+        netBadge.textContent = "Offline";
+        netBadge.className = "badge warn";
+      }
+    }
+
+    function updateDisplayMode() {
+      const isStandalone =
+        window.matchMedia("(display-mode: standalone)").matches ||
+        window.navigator.standalone === true;
+      modeBadge.textContent = isStandalone ? "Installed App" : "Browser Tab";
+      modeBadge.className = isStandalone ? "badge ok" : "badge warn";
+    }
+
+    function loadState() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (!raw) return { count: 0, savedAt: null };
+        return JSON.parse(raw);
+      } catch {
+        return { count: 0, savedAt: null };
+      }
+    }
+
+    function saveState(state) {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      renderState(state);
+    }
+
+    function renderState(state) {
+      countEl.textContent = String(state.count);
+      lastSavedEl.textContent = state.savedAt
+        ? `Last saved: ${state.savedAt}`
+        : "Not saved yet";
+    }
+
+    let state = loadState();
+    renderState(state);
+
+    incBtn.addEventListener("click", () => {
+      state = {
+        count: state.count + 1,
+        savedAt: new Date().toLocaleTimeString(),
+      };
+      saveState(state);
+    });
+
+    resetBtn.addEventListener("click", () => {
+      state = { count: 0, savedAt: null };
+      localStorage.removeItem(STORAGE_KEY);
+      renderState(state);
+    });
+
+    let deferredPrompt = null;
+    window.addEventListener("beforeinstallprompt", (event) => {
+      event.preventDefault();
+      deferredPrompt = event;
+      installBtn.style.display = "block";
+    });
+
+    installBtn.addEventListener("click", async () => {
+      if (!deferredPrompt) return;
+      deferredPrompt.prompt();
+      await deferredPrompt.userChoice;
+      deferredPrompt = null;
+      installBtn.style.display = "none";
+    });
+
+    window.addEventListener("online", updateNetwork);
+    window.addEventListener("offline", updateNetwork);
+    updateNetwork();
+    updateDisplayMode();
+
+    if ("serviceWorker" in navigator) {
+      window.addEventListener("load", async () => {
+        try {
+          const reg = await navigator.serviceWorker.register("./sw.js");
+          await navigator.serviceWorker.ready;
+          swBadge.textContent = "Ready (Offline OK)";
+          swBadge.className = "badge ok";
+          reg.update?.();
+        } catch (err) {
+          swBadge.textContent = "Failed";
+          swBadge.className = "badge bad";
+          console.error("SW registration failed:", err);
+        }
+      });
+    } else {
+      swBadge.textContent = "Unsupported";
+      swBadge.className = "badge bad";
+    }
+  </script>
+</body>
+</html>
