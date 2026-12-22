@@ -67,6 +67,17 @@
         </button>
       </section>
 
+      <section id="lobby-queue-card" class="card hidden">
+        <div class="card-header">
+          <h2>Player Queue</h2>
+          <span id="lobby-queue-count" class="badge warn">0 queued</span>
+        </div>
+        <p class="muted">
+          Players who reached 10 wins wait here until you allow them to rejoin. New players always have priority.
+        </p>
+        <div id="lobby-queue-list" class="queue-list"></div>
+      </section>
+
       <section class="card">
         <div class="card-header">
           <h2>Registered Players</h2>
@@ -147,6 +158,14 @@
         <div id="live-scoreboard-container"></div>
       </section>
 
+      <section id="game-queue-card" class="card hidden">
+        <div class="card-header">
+          <h2>Player Queue</h2>
+          <span id="game-queue-count" class="badge warn">0 queued</span>
+        </div>
+        <div id="game-queue-list" class="queue-list"></div>
+      </section>
+
       <button id="end-game-btn" class="btn-danger btn-full" type="button">
         End Game Session
       </button>
@@ -171,6 +190,20 @@
             <button id="add-join-player-btn" class="btn-primary" type="submit" disabled>Add</button>
           </div>
         </form>
+      </div>
+    </div>
+
+    <!-- MODAL: 10-WIN CAP REACHED -->
+    <div id="cap-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="cap-modal-title">
+      <div class="modal-card">
+        <div class="card-header">
+          <h2 id="cap-modal-title">10 Wins Reached!</h2>
+        </div>
+        <p id="cap-modal-message" class="muted"></p>
+        <div class="actions-row">
+          <button id="cap-continue-btn" class="btn-secondary" type="button">Let Continue</button>
+          <button id="cap-queue-btn" class="btn-primary" type="button">Move to Queue</button>
+        </div>
       </div>
     </div>
 

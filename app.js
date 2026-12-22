@@ -1,11 +1,13 @@
 (() => {
   const STORAGE_KEY = "partygamefi_state_v1";
+  const WIN_CAP = 10;
 
   const defaultState = () => ({
     nextPlayerId: 1,
     nextGameId: 1,
     lastPrizePerWin: 0,
-    players: [], // [{ id: 1, name: "Alice" }]
+    players: [], // [{ id: 1, name: "Alice", cycleWins: 0, overCap: false, reachedCapAt: null }]
+    queue: [], // [playerId, ...] in FIFO order
     activeGame: null, // { id, startedAt, prizePerWin, playerIds: [1, 2], wins: { "1": 2, "2": 0 }, rounds: [1, 1] }
     history: [], // [{ id, startedAt, endedAt, prizePerWin, results: [{ id, name, wins, winnings }], totalRounds }]
     lastEndedGame: null
@@ -16,11 +18,41 @@
       const raw = localStorage.getItem(STORAGE_KEY);
       if (!raw) return defaultState();
       const parsed = JSON.parse(raw);
+      const history = Array.isArray(parsed.history) ? parsed.history : [];
+      const activeWins =
+        parsed.activeGame && parsed.activeGame.wins ? parsed.activeGame.wins : {};
+      const players = Array.isArray(parsed.players)
+        ? parsed.players.map((p) => {
+            const hasResetCycle = Boolean(p.hasResetCycle);
+            const lifetimeWins =
+              history.reduce((sum, session) => {
+                const entry = Array.isArray(session.results)
+                  ? session.results.find((r) => r.id === p.id)
+                  : null;
+                return sum + (entry ? Number(entry.wins) || 0 : 0);
+              }, 0) + (Number(activeWins[p.id]) || 0);
+
+            const storedCycle = typeof p.cycleWins === "number" ? p.cycleWins : 0;
+            const cycleWins = hasResetCycle
+              ? storedCycle
+              : Math.max(storedCycle, lifetimeWins);
+
+            return {
+              id: p.id,
+              name: p.name,
+              cycleWins,
+              hasResetCycle,
+              overCap: Boolean(p.overCap),
+              reachedCapAt: p.reachedCapAt || null
+            };
+          })
+        : [];
       return {
         ...defaultState(),
         ...parsed,
-        players: Array.isArray(parsed.players) ? parsed.players : [],
-        history: Array.isArray(parsed.history) ? parsed.history : []
+        players,
+        queue: Array.isArray(parsed.queue) ? parsed.queue : [],
+        history
       };
     } catch {
       return defaultState();
@@ -50,6 +82,9 @@
   const newGameCard = document.getElementById("new-game-card");
   const prizePerWinInput = document.getElementById("prize-per-win-input");
   const startGameBtn = document.getElementById("start-game-btn");
+  const lobbyQueueCard = document.getElementById("lobby-queue-card");
+  const lobbyQueueCount = document.getElementById("lobby-queue-count");
+  const lobbyQueueList = document.getElementById("lobby-queue-list");
   const lobbyRegisterForm = document.getElementById("lobby-register-form");
   const lobbyPlayerInput = document.getElementById("lobby-player-input");
   const rosterCount = document.getElementById("roster-count");
@@ -65,6 +100,11 @@
   const joinModal = document.getElementById("join-modal");
   const closeJoinModalBtn = document.getElementById("close-join-modal-btn");
   const addJoinPlayerBtn = document.getElementById("add-join-player-btn");
+  const capModal = document.getElementById("cap-modal");
+  const capModalTitle = document.getElementById("cap-modal-title");
+  const capModalMessage = document.getElementById("cap-modal-message");
+  const capContinueBtn = document.getElementById("cap-continue-btn");
+  const capQueueBtn = document.getElementById("cap-queue-btn");
   const confirmModal = document.getElementById("confirm-modal");
   const confirmModalTitle = document.getElementById("confirm-modal-title");
   const confirmModalMessage = document.getElementById("confirm-modal-message");
@@ -85,6 +125,9 @@
   const gameJoinForm = document.getElementById("game-join-form");
   const gamePlayerInput = document.getElementById("game-player-input");
   const liveScoreboardContainer = document.getElementById("live-scoreboard-container");
+  const gameQueueCard = document.getElementById("game-queue-card");
+  const gameQueueCount = document.getElementById("game-queue-count");
+  const gameQueueList = document.getElementById("game-queue-list");
 
   const summaryTitle = document.getElementById("summary-title");
   const summaryBanner = document.getElementById("summary-banner");
@@ -132,20 +175,87 @@
     return state.players.find((p) => p.id === id) || null;
   }
 
+  function isPlayerQueued(playerId) {
+    return state.queue.includes(playerId);
+  }
+
+  function enqueuePlayer(playerId) {
+    const player = getPlayerById(playerId);
+    if (!player) return;
+    player.overCap = false;
+    if (!state.queue.includes(playerId)) {
+      state.queue.push(playerId);
+    }
+  }
+
+  function getReplacementPriorityList() {
+    return state.players
+      .filter((p) => p.overCap && !isPlayerQueued(p.id))
+      .sort((a, b) => (a.reachedCapAt || 0) - (b.reachedCapAt || 0) || a.id - b.id);
+  }
+
+  function getReplacementPriorityRank(playerId) {
+    const list = getReplacementPriorityList();
+    const idx = list.findIndex((p) => p.id === playerId);
+    return idx >= 0 ? idx + 1 : null;
+  }
+
+  function kickTopOverCapPlayerToQueue() {
+    const list = getReplacementPriorityList();
+    if (!list.length) return [];
+    const target = list[0];
+    enqueuePlayer(target.id);
+    return [target];
+  }
+
+  function allowQueuedPlayerToRejoin(playerId) {
+    const player = getPlayerById(playerId);
+    if (!player) return;
+
+    state.queue = state.queue.filter((id) => id !== playerId);
+    player.cycleWins = 0;
+    player.hasResetCycle = true;
+    player.overCap = false;
+    player.reachedCapAt = null;
+
+    if (state.activeGame && !state.activeGame.playerIds.includes(playerId)) {
+      state.activeGame.playerIds.push(playerId);
+      if (typeof state.activeGame.wins[playerId] !== "number") {
+        state.activeGame.wins[playerId] = 0;
+      }
+    }
+
+    saveState();
+    showNotice(
+      `Allowed #${player.id} ${player.name} to rejoin! Win counter reset to 0/${WIN_CAP}.`,
+      "ok"
+    );
+    render();
+  }
+
   function registerOrFindPlayer(rawName) {
     const clean = normalizeName(rawName);
     if (!clean) return { error: "Please enter a player name." };
 
     const existing = findPlayerByName(clean);
     if (existing) {
-      return { player: existing, isExisting: true };
+      return { player: existing, isExisting: true, kickedPlayers: [] };
     }
 
-    const player = { id: state.nextPlayerId, name: clean };
+    const player = {
+      id: state.nextPlayerId,
+      name: clean,
+      cycleWins: 0,
+      overCap: false,
+      reachedCapAt: null
+    };
     state.nextPlayerId += 1;
     state.players.push(player);
+
+    // New players always get priority: replace the #1 prioritized 10+ win player and move them to queue
+    const kickedPlayers = kickTopOverCapPlayerToQueue();
     saveState();
-    return { player, isExisting: false };
+    return { player, isExisting: false, kickedPlayers };
   }
 
   function navigate(hash) {
@@ -181,8 +291,10 @@
         : parseFloat(prizePerWinInput.value);
     const prizePerWin = Number.isFinite(rawVal) && rawVal >= 0 ? rawVal : 0;
 
-    // Automatically include all registered players in every session
-    const initialPlayerIds = state.players.map((p) => p.id);
+    // Automatically include all eligible (non-queued) registered players in every session
+    const initialPlayerIds = state.players
+      .filter((p) => !isPlayerQueued(p.id))
+      .map((p) => p.id);
     const initialWins = {};
     for (const id of initialPlayerIds) {
       initialWins[id] = 0;
@@ -215,9 +327,17 @@
     navigate(`#/game/${state.activeGame.id}`);
   }
 
-  function joinPlayerToActiveGame(player, wasExisting) {
+  function joinPlayerToActiveGame(player, wasExisting, kickedPlayers = []) {
     const game = state.activeGame;
     if (!game) return;
+
+    if (isPlayerQueued(player.id)) {
+      showNotice(
+        `#${player.id} ${player.name} is in the queue (10 wins reached). Allow them to rejoin from the Player Queue.`,
+        "warn"
+      );
+      return;
+    }
 
     if (game.playerIds.includes(player.id)) {
       showNotice(`Player #${player.id} ${player.name} is already in this game.`, "warn");
@@ -230,13 +350,17 @@
     }
     saveState();
 
+    const kickedText = kickedPlayers.length
+      ? ` Moved ${kickedPlayers.map((p) => `#${p.id} ${p.name}`).join(", ")} (10+ wins) to queue.`
+      : "";
+
     if (wasExisting) {
       showNotice(
         `Already registered! Joined #${player.id} ${player.name} using existing ID.`,
         "warn"
       );
     } else {
-      showNotice(`Registered #${player.id} ${player.name} and joined the game!`, "ok");
+      showNotice(`Registered #${player.id} ${player.name} and joined the game!${kickedText}`, "ok");
     }
     render();
   }
@@ -258,7 +382,7 @@
     return rows;
   }
 
-  function renderScoreTable(rows, emptyText, showId = true) {
+  function renderScoreTable(rows, emptyText, showId = true, showReplaceCol = false) {
     if (!rows.length) {
       return `<div class="empty">${escapeHtml(emptyText)}</div>`;
     }
@@ -267,12 +391,24 @@
       .map((r) => {
         const isLeader = maxWins > 0 && r.wins === maxWins;
         const winnings = typeof r.winnings === "number" ? r.winnings : 0;
+        let replaceCell = "";
+        if (showReplaceCol) {
+          if (isPlayerQueued(r.id)) {
+            replaceCell = `<td class="col-replace"><span class="pill-inline pill-queued" style="margin-left:0;">Queued</span></td>`;
+          } else {
+            const rank = getReplacementPriorityRank(r.id);
+            replaceCell = rank
+              ? `<td class="col-replace"><span class="pill-inline pill-overcap" style="margin-left:0;">#${rank}</span></td>`
+              : `<td class="col-replace">—</td>`;
+          }
+        }
         return `
           <tr class="${isLeader ? "leader-row" : ""}">
             ${showId ? `<td class="col-id">#${r.id}</td>` : ""}
             <td>${escapeHtml(r.name)}${isLeader ? " ★" : ""}</td>
             <td class="col-wins">${r.wins}</td>
             <td class="col-peso">${formatPeso(winnings)}</td>
+            ${replaceCell}
           </tr>
         `;
       })
@@ -286,11 +422,46 @@
             <th>Player</th>
             <th class="col-wins">Wins</th>
             <th class="col-peso">Won (₱)</th>
+            ${showReplaceCol ? `<th class="col-replace">Replace</th>` : ""}
           </tr>
         </thead>
         <tbody>${body}</tbody>
       </table>
     `;
+  }
+
+  function renderQueueSection(cardEl, countEl, listEl) {
+    const queuedPlayers = state.queue
+      .map((id) => getPlayerById(id))
+      .filter(Boolean);
+
+    if (!queuedPlayers.length) {
+      cardEl.classList.add("hidden");
+      listEl.innerHTML = "";
+      return;
+    }
+
+    cardEl.classList.remove("hidden");
+    countEl.textContent = `${queuedPlayers.length} queued`;
+    listEl.innerHTML = queuedPlayers
+      .map((p, idx) => {
+        const isFirst = idx === 0;
+        return `
+          <div class="queue-item">
+            <div class="queue-item-info">
+              <div class="queue-item-name">
+                <span>#${p.id} ${escapeHtml(p.name)}</span>
+                ${isFirst ? `<span class="pill-inline pill-next">Next Up</span>` : ""}
+              </div>
+              <div class="queue-item-sub">Position #${idx + 1} in queue • ${p.cycleWins} wins this cycle</div>
+            </div>
+            <button type="button" class="btn-ok btn-sm" data-allow-id="${p.id}">
+              Allow to Join
+            </button>
+          </div>
+        `;
+      })
+      .join("");
   }
 
   function getPlayerLifetimeTotals(playerId) {
@@ -327,6 +498,7 @@
       prizePerWinInput.value = String(state.lastPrizePerWin ?? 0);
     }
 
+    renderQueueSection(lobbyQueueCard, lobbyQueueCount, lobbyQueueList);
     rosterCount.textContent = `${state.players.length} total`;
 
     if (!state.players.length) {
@@ -336,10 +508,13 @@
       const rows = state.players
         .map((p) => {
           const { totalWins, totalWinnings } = getPlayerLifetimeTotals(p.id);
+          const statusPill = isPlayerQueued(p.id)
+            ? `<span class="pill-inline pill-queued">Queued</span>`
+            : "";
           return `
             <tr>
               <td class="col-id">#${p.id}</td>
-              <td>${escapeHtml(p.name)}</td>
+              <td>${escapeHtml(p.name)}${statusPill}</td>
               <td class="col-wins">${totalWins}</td>
               <td class="col-peso">${formatPeso(totalWinnings)}</td>
             </tr>
@@ -399,42 +574,48 @@
     activeGameMeta.textContent = `${totalRounds} round${totalRounds === 1 ? "" : "s"} • ${playerCount} player${playerCount === 1 ? "" : "s"} • ${formatPeso(prize)} / win`;
     roundBadge.textContent = `Round ${totalRounds + 1}`;
 
-    // Winner dropdown
+    // Winner dropdown (only eligible non-queued players)
     const prevSelected = winnerSelect.value;
-    if (!game.playerIds.length) {
+    const eligiblePlayers = game.playerIds
+      .map((id) => getPlayerById(id))
+      .filter((p) => Boolean(p) && !isPlayerQueued(p.id))
+      .sort((a, b) => a.id - b.id);
+
+    if (!eligiblePlayers.length) {
       winFormArea.classList.add("hidden");
       winEmptyMsg.classList.remove("hidden");
+      winEmptyMsg.textContent = game.playerIds.length
+        ? "All joined players are currently in the queue. Register a new player or allow a queued player to rejoin."
+        : 'Tap "+ Register New Player" above before recording wins.';
     } else {
       winFormArea.classList.remove("hidden");
       winEmptyMsg.classList.add("hidden");
 
-      const joinedPlayers = game.playerIds
-        .map((id) => getPlayerById(id))
-        .filter(Boolean)
-        .sort((a, b) => a.id - b.id);
-
       winnerSelect.innerHTML =
         `<option value="">-- Select winning player --</option>` +
-        joinedPlayers
+        eligiblePlayers
           .map(
             (p) =>
-              `<option value="${p.id}">#${p.id} — ${escapeHtml(p.name)}</option>`
+              `<option value="${p.id}">#${p.id} — ${escapeHtml(p.name)} (${p.cycleWins}/${WIN_CAP})</option>`
           )
           .join("");
 
-      if (joinedPlayers.some((p) => String(p.id) === prevSelected)) {
+      if (eligiblePlayers.some((p) => String(p.id) === prevSelected)) {
         winnerSelect.value = prevSelected;
       }
       undoWinBtn.disabled = totalRounds === 0;
     }
 
-    // Live scoreboard
+    // Live scoreboard (keeps queued players visible with badge for payout tracking)
     const standings = buildStandings(game);
     liveScoreboardContainer.innerHTML = renderScoreTable(
       standings,
       "No players in this game yet.",
-      false
+      false,
+      true
     );
+
+    renderQueueSection(gameQueueCard, gameQueueCount, gameQueueList);
   }
 
   function renderSummary(session) {
@@ -513,6 +694,41 @@
     renderLobby();
   }
 
+  // 10-Win Cap Choice Modal
+  let capResolver = null;
+
+  function showCapModal(player) {
+    capModalTitle.textContent = `${player.name} Reached ${player.cycleWins} Total Wins!`;
+    capModalMessage.textContent = `Hey! #${player.id} ${player.name} has already reached ${player.cycleWins} total wins across sessions (limit: ${WIN_CAP}). Should we still allow them to play, or replace them with another player?`;
+    capContinueBtn.textContent = "Allow to Play";
+    capQueueBtn.textContent = "Replace (Queue)";
+    capModal.classList.remove("hidden");
+    return new Promise((resolve) => {
+      capResolver = resolve;
+    });
+  }
+
+  function resolveCapModal(action) {
+    capModal.classList.add("hidden");
+    if (capResolver) {
+      const fn = capResolver;
+      capResolver = null;
+      fn(action);
+    }
+  }
+
+  capQueueBtn.addEventListener("click", () => resolveCapModal("queue"));
+  capContinueBtn.addEventListener("click", () => resolveCapModal("continue"));
+
+  function handleQueueListClick(e) {
+    const btn = e.target.closest("[data-allow-id]");
+    if (!btn) return;
+    const id = Number(btn.getAttribute("data-allow-id"));
+    allowQueuedPlayerToRejoin(id);
+  }
+  lobbyQueueList.addEventListener("click", handleQueueListClick);
+  gameQueueList.addEventListener("click", handleQueueListClick);
+
   // Reusable custom confirmation popup (replaces native confirm/alert)
   let confirmResolver = null;
 
@@ -574,9 +790,16 @@
         ? session.prizePerWin
         : state.lastPrizePerWin ?? 0;
     modalPrizeInput.value = String(defaultPrize);
-    modalAllPlayersNote.textContent = state.players.length
-      ? `All ${state.players.length} registered player${state.players.length === 1 ? "" : "s"} will be added automatically.`
-      : "No players registered yet. You can register players after starting.";
+    const eligibleCount = state.players.filter((p) => !isPlayerQueued(p.id)).length;
+    const queuedCount = state.queue.length;
+    if (!state.players.length) {
+      modalAllPlayersNote.textContent =
+        "No players registered yet. You can register players after starting.";
+    } else if (queuedCount > 0) {
+      modalAllPlayersNote.textContent = `${eligibleCount} eligible player${eligibleCount === 1 ? "" : "s"} will be added automatically (${queuedCount} currently in queue).`;
+    } else {
+      modalAllPlayersNote.textContent = `All ${eligibleCount} registered player${eligibleCount === 1 ? "" : "s"} will be added automatically.`;
+    }
     newGameModal.classList.remove("hidden");
   }
 
@@ -635,7 +858,10 @@
         state.activeGame.wins[res.player.id] = 0;
         saveState();
       }
-      showNotice(`Registered #${res.player.id} ${res.player.name}!`, "ok");
+      const kickedText = res.kickedPlayers.length
+        ? ` Moved ${res.kickedPlayers.map((p) => `#${p.id} ${p.name}`).join(", ")} (10+ wins) to queue.`
+        : "";
+      showNotice(`Registered #${res.player.id} ${res.player.name}!${kickedText}`, "ok");
     }
     lobbyPlayerInput.value = "";
     render();
@@ -648,11 +874,11 @@
       showNotice(res.error, "err");
       return;
     }
-    joinPlayerToActiveGame(res.player, res.isExisting);
+    joinPlayerToActiveGame(res.player, res.isExisting, res.kickedPlayers);
     closeJoinModal();
   });
 
-  recordWinForm.addEventListener("submit", (e) => {
+  recordWinForm.addEventListener("submit", async (e) => {
     e.preventDefault();
     const game = state.activeGame;
     if (!game) return;
@@ -664,15 +890,66 @@
     const player = getPlayerById(selectedId);
     if (!player) return;
 
+    // If player already reached 10+ wins before this round, ALWAYS ask BEFORE recording another win
+    // (even if they were previously allowed to continue) so they can be replaced at any time.
+    if (player.cycleWins >= WIN_CAP && !isPlayerQueued(player.id)) {
+      const choice = await showCapModal(player);
+      if (choice === "queue") {
+        enqueuePlayer(player.id);
+        winnerSelect.value = "";
+        saveState();
+        showNotice(
+          `Blocked win: #${player.id} ${player.name} already has ${player.cycleWins} total wins and was moved to the queue.`,
+          "warn"
+        );
+        render();
+        return;
+      }
+      if (!player.overCap) {
+        player.overCap = true;
+        player.reachedCapAt = Date.now();
+      }
+    }
+
     game.wins[selectedId] = (game.wins[selectedId] || 0) + 1;
     game.rounds.push(selectedId);
+    player.cycleWins = (player.cycleWins || 0) + 1;
     winnerSelect.value = "";
     saveState();
-    showNotice(
-      `Round ${game.rounds.length} win recorded for #${player.id} ${player.name}!`,
-      "ok"
-    );
     render();
+
+    if (player.cycleWins === WIN_CAP && !isPlayerQueued(player.id) && !player.overCap) {
+      const choice = await showCapModal(player);
+      if (choice === "queue") {
+        enqueuePlayer(player.id);
+        saveState();
+        showNotice(
+          `#${player.id} ${player.name} reached ${player.cycleWins} total wins and was moved to the queue.`,
+          "warn"
+        );
+      } else {
+        player.overCap = true;
+        player.reachedCapAt = Date.now();
+        saveState();
+        const rank = getReplacementPriorityRank(player.id);
+        showNotice(
+          `#${player.id} ${player.name} allowed to continue (Replace priority #${rank} when a new player joins).`,
+          "ok"
+        );
+      }
+      render();
+    } else if (player.overCap && !isPlayerQueued(player.id)) {
+      const rank = getReplacementPriorityRank(player.id);
+      showNotice(
+        `Win recorded: #${player.id} ${player.name} now has ${player.cycleWins} total wins (Replace priority #${rank}).`,
+        "warn"
+      );
+    } else {
+      showNotice(
+        `Round ${game.rounds.length} win recorded for #${player.id} ${player.name}!`,
+        "ok"
+      );
+    }
   });
 
   undoWinBtn.addEventListener("click", () => {
@@ -683,6 +960,16 @@
       game.wins[lastWinnerId] -= 1;
     }
     const player = getPlayerById(lastWinnerId);
+    if (player) {
+      if (player.cycleWins > 0) {
+        player.cycleWins -= 1;
+      }
+      if (player.cycleWins < WIN_CAP) {
+        player.overCap = false;
+        player.reachedCapAt = null;
+        state.queue = state.queue.filter((id) => id !== player.id);
+      }
+    }
     saveState();
     showNotice(
       `Undid last win for ${player ? `#${player.id} ${player.name}` : `Player #${lastWinnerId}`}.`,

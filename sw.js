@@ -1,4 +1,4 @@
-const CACHE_NAME = "partygamefi-v16";
+const CACHE_NAME = "partygamefi-v21";
 const ASSETS = [
   "./",
   "./index.html",

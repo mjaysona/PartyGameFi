@@ -285,6 +285,70 @@ select:focus {
   font-variant-numeric: tabular-nums;
 }
 
+.queue-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.queue-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  background: var(--card-2);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+
+.queue-item-info {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.queue-item-name {
+  font-weight: 600;
+  font-size: 0.94rem;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.queue-item-sub {
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+
+.pill-inline {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 0.7rem;
+  font-weight: 700;
+  vertical-align: middle;
+  margin-left: 5px;
+}
+
+.pill-queued {
+  background: var(--warn-bg);
+  color: #fcd34d;
+}
+
+.pill-overcap {
+  background: rgba(56, 189, 248, 0.18);
+  color: #7dd3fc;
+}
+
+.pill-next {
+  background: var(--ok-bg);
+  color: #86efac;
+}
+
 button {
   border: 0;
   border-radius: 12px;
@@ -414,6 +478,14 @@ button:disabled {
   font-weight: 700;
   font-size: 0.98rem;
   color: #86efac;
+}
+
+.col-replace {
+  width: 78px;
+  text-align: center !important;
+  font-variant-numeric: tabular-nums;
+  font-size: 0.82rem;
+  color: var(--muted);
 }
 
 .leader-row td {
