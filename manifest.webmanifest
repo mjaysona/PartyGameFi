@@ -1,6 +1,7 @@
 {
-  "name": "PartyGameFi Offline Test",
+  "name": "PartyGameFi",
   "short_name": "PartyGameFi",
+  "description": "Offline-ready party game scorekeeper",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

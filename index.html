@@ -4,270 +4,238 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="theme-color" content="#0f172a" />
-  <title>PartyGameFi — Offline PWA Test</title>
+  <title>PartyGameFi</title>
   <link rel="manifest" href="./manifest.webmanifest" />
   <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png" />
-  <style>
-    :root {
-      color-scheme: dark;
-      --bg: #0f172a;
-      --card: #1e293b;
-      --border: #334155;
-      --text: #f8fafc;
-      --muted: #94a3b8;
-      --accent: #38bdf8;
-      --ok: #22c55e;
-      --warn: #f59e0b;
-      --bad: #ef4444;
-    }
-    * { box-sizing: border-box; }
-    body {
-      margin: 0;
-      min-height: 100dvh;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-      background: var(--bg);
-      color: var(--text);
-      display: flex;
-      justify-content: center;
-      padding: 20px 16px 40px;
-    }
-    main {
-      width: 100%;
-      max-width: 420px;
-      display: flex;
-      flex-direction: column;
-      gap: 16px;
-    }
-    h1 {
-      margin: 0;
-      font-size: 1.4rem;
-      letter-spacing: -0.02em;
-    }
-    p.sub {
-      margin: 4px 0 0;
-      font-size: 0.9rem;
-      color: var(--muted);
-    }
-    .card {
-      background: var(--card);
-      border: 1px solid var(--border);
-      border-radius: 16px;
-      padding: 16px;
-      display: flex;
-      flex-direction: column;
-      gap: 12px;
-    }
-    .row {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      font-size: 0.95rem;
-    }
-    .badge {
-      padding: 4px 10px;
-      border-radius: 999px;
-      font-size: 0.8rem;
-      font-weight: 600;
-    }
-    .ok { background: rgba(34, 197, 94, 0.18); color: #86efac; }
-    .warn { background: rgba(245, 158, 11, 0.18); color: #fcd34d; }
-    .bad { background: rgba(239, 68, 68, 0.18); color: #fca5a5; }
-    .count {
-      font-size: 3.5rem;
-      font-weight: 700;
-      text-align: center;
-      line-height: 1;
-      padding: 12px 0 4px;
-      font-variant-numeric: tabular-nums;
-    }
-    .meta {
-      text-align: center;
-      font-size: 0.82rem;
-      color: var(--muted);
-    }
-    .actions {
-      display: flex;
-      gap: 10px;
-    }
-    button {
-      flex: 1;
-      border: 0;
-      border-radius: 12px;
-      padding: 14px 16px;
-      font-size: 1rem;
-      font-weight: 600;
-      cursor: pointer;
-      transition: transform 0.06s ease, opacity 0.15s ease;
-    }
-    button:active { transform: scale(0.98); }
-    .primary { background: var(--accent); color: #082f49; }
-    .secondary { background: #334155; color: var(--text); }
-    .install-btn { background: var(--ok); color: #052e16; display: none; }
-    ol {
-      margin: 0;
-      padding-left: 20px;
-      color: var(--muted);
-      font-size: 0.88rem;
-      line-height: 1.55;
-    }
-    ol li + li { margin-top: 4px; }
-  </style>
+  <link rel="stylesheet" href="./styles.css" />
 </head>
 <body>
-  <main>
-    <header>
-      <h1>PartyGameFi Offline Test</h1>
-      <p class="sub">PWA offline + localStorage smoke test</p>
+  <div class="app">
+    <header class="topbar">
+      <a href="#/" class="brand" id="brand-home-link">
+        <h1>PartyGameFi</h1>
+        <span>Offline Scorekeeper</span>
+      </a>
+      <div class="topbar-right">
+        <button id="install-btn" class="btn-ok btn-sm hidden" type="button">Install</button>
+        <span id="net-badge" class="badge ok">Online</span>
+      </div>
     </header>
 
-    <section class="card">
-      <div class="row">
-        <span>Network</span>
-        <span id="net-badge" class="badge warn">Checking...</span>
+    <div id="global-notice" class="notice" role="status" aria-live="polite"></div>
+
+    <!-- VIEW 1: LOBBY (No active game or active game resume banner) -->
+    <main id="lobby-view" class="hidden">
+      <section id="resume-game-card" class="card hidden">
+        <div class="card-header">
+          <div>
+            <h2 id="resume-game-title">Game #1 in Session</h2>
+            <p id="resume-game-meta" class="muted">0 rounds • 0 players • ₱0 / win</p>
+          </div>
+          <span class="badge live">In Progress</span>
+        </div>
+        <button id="resume-game-btn" class="btn-primary btn-full" type="button">
+          Return to Game Session
+        </button>
+      </section>
+
+      <section id="new-game-card" class="card">
+        <div class="card-header">
+          <h2>Game Session</h2>
+          <span class="badge warn">Idle</span>
+        </div>
+        <p class="muted">
+          Set the prize per win and start a new game session to track players and payouts.
+        </p>
+        <div class="field-group">
+          <label for="prize-per-win-input" class="field-label">Prize per Win (Philippine Peso)</label>
+          <div class="peso-input-wrap">
+            <span class="peso-prefix">₱</span>
+            <input
+              id="prize-per-win-input"
+              type="number"
+              min="0"
+              step="any"
+              inputmode="decimal"
+              placeholder="0"
+              value="0"
+            />
+          </div>
+        </div>
+        <button id="start-game-btn" class="btn-primary btn-full" type="button">
+          Start New Game
+        </button>
+      </section>
+
+      <section class="card">
+        <div class="card-header">
+          <h2>Registered Players</h2>
+          <span id="roster-count" class="badge live">0</span>
+        </div>
+        <form id="lobby-register-form" class="input-row">
+          <input
+            id="lobby-player-input"
+            type="text"
+            placeholder="Enter player name..."
+            autocomplete="off"
+            maxlength="40"
+          />
+          <button class="btn-secondary" type="submit">Register</button>
+        </form>
+        <div id="lobby-roster-container"></div>
+      </section>
+
+      <section class="card">
+        <div class="card-header">
+          <h2>Past Game Sessions</h2>
+          <span id="history-count" class="badge live">0</span>
+        </div>
+        <div id="history-container"></div>
+      </section>
+
+      <div class="footer-actions">
+        <button id="clear-all-btn" class="btn-danger btn-sm" type="button">
+          Reset All Saved Data
+        </button>
       </div>
-      <div class="row">
-        <span>Offline Cache (SW)</span>
-        <span id="sw-badge" class="badge warn">Checking...</span>
+    </main>
+
+    <!-- VIEW 2: ACTIVE GAME -->
+    <main id="game-view" class="hidden">
+      <section class="card">
+        <div class="card-header">
+          <div>
+            <h2 id="active-game-title">Game #1</h2>
+            <p id="active-game-meta" class="muted">0 rounds • 0 players joined</p>
+          </div>
+          <div style="display: flex; align-items: center; gap: 6px;">
+            <span class="badge live">In Progress</span>
+            <button id="game-home-btn" class="btn-secondary btn-sm" type="button">Home</button>
+          </div>
+        </div>
+        <button id="open-join-modal-btn" class="btn-primary btn-full" type="button">
+          + Register New Player
+        </button>
+      </section>
+
+      <section class="card">
+        <div class="card-header">
+          <h2>Record Round Win</h2>
+          <span id="round-badge" class="badge ok">Round 1</span>
+        </div>
+        <div id="win-form-area">
+          <form id="record-win-form" style="display: flex; flex-direction: column; gap: 10px;">
+            <select id="winner-select" aria-label="Select winning player">
+              <option value="">-- Select winner --</option>
+            </select>
+            <div class="actions-row">
+              <button id="record-win-btn" class="btn-ok" type="submit">Record Win (+1)</button>
+              <button id="undo-win-btn" class="btn-secondary" type="button">Undo Last</button>
+            </div>
+          </form>
+        </div>
+        <p id="win-empty-msg" class="muted hidden">
+          Tap "+ Register New Player" above before recording wins.
+        </p>
+      </section>
+
+      <section class="card">
+        <div class="card-header">
+          <h2>Live Scoreboard</h2>
+          <span class="badge ok">Auto-saved</span>
+        </div>
+        <div id="live-scoreboard-container"></div>
+      </section>
+
+      <button id="end-game-btn" class="btn-danger btn-full" type="button">
+        End Game Session
+      </button>
+    </main>
+
+    <!-- MODAL: REGISTER NEW PLAYER -->
+    <div id="join-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="join-modal-title">
+      <div class="modal-card">
+        <div class="card-header">
+          <h2 id="join-modal-title">Register New Player</h2>
+        </div>
+        <form id="game-join-form" style="display: flex; flex-direction: column; gap: 14px;">
+          <input
+            id="game-player-input"
+            type="text"
+            placeholder="Enter player name..."
+            autocomplete="off"
+            maxlength="40"
+          />
+          <div class="actions-row">
+            <button id="close-join-modal-btn" class="btn-secondary" type="button">Cancel</button>
+            <button id="add-join-player-btn" class="btn-primary" type="submit" disabled>Add</button>
+          </div>
+        </form>
       </div>
-      <div class="row">
-        <span>Display Mode</span>
-        <span id="mode-badge" class="badge warn">Browser</span>
+    </div>
+
+    <!-- MODAL: CONFIRMATION DIALOG -->
+    <div id="confirm-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="confirm-modal-title">
+      <div class="modal-card">
+        <div class="card-header">
+          <h2 id="confirm-modal-title">Confirm</h2>
+        </div>
+        <p id="confirm-modal-message" class="muted"></p>
+        <div class="actions-row">
+          <button id="confirm-cancel-btn" class="btn-secondary" type="button">Cancel</button>
+          <button id="confirm-ok-btn" class="btn-danger" type="button">Confirm</button>
+        </div>
       </div>
-      <button id="install-btn" class="install-btn" type="button">Install App to Home Screen</button>
-    </section>
+    </div>
 
-    <section class="card">
-      <div class="row">
-        <span>Persistent Test Counter</span>
-        <span class="badge ok">localStorage</span>
+    <!-- MODAL: START NEW GAME FROM SUMMARY -->
+    <div id="new-game-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="new-game-modal-title">
+      <div class="modal-card">
+        <div class="card-header">
+          <h2 id="new-game-modal-title">Start New Game</h2>
+        </div>
+        <form id="summary-new-game-form" style="display: flex; flex-direction: column; gap: 14px;">
+          <div class="field-group">
+            <label for="modal-prize-input" class="field-label">Prize per Win (Philippine Peso)</label>
+            <div class="peso-input-wrap">
+              <span class="peso-prefix">₱</span>
+              <input
+                id="modal-prize-input"
+                type="number"
+                min="0"
+                step="any"
+                inputmode="decimal"
+                placeholder="0"
+                value="0"
+              />
+            </div>
+          </div>
+          <p id="modal-all-players-note" class="muted"></p>
+          <div class="actions-row">
+            <button id="cancel-new-game-modal-btn" class="btn-secondary" type="button">Cancel</button>
+            <button class="btn-primary" type="submit">Start Game</button>
+          </div>
+        </form>
       </div>
-      <div id="count" class="count">0</div>
-      <div id="last-saved" class="meta">Not saved yet</div>
-      <div class="actions">
-        <button id="inc-btn" class="primary" type="button">+1 Save</button>
-        <button id="reset-btn" class="secondary" type="button">Reset</button>
-      </div>
-    </section>
+    </div>
 
-    <section class="card">
-      <strong>How to verify on Poco X8 Pro:</strong>
-      <ol>
-        <li>Wait until <strong>Offline Cache (SW)</strong> says <strong>Ready</strong>.</li>
-        <li>Tap <strong>Install App</strong> (or Chrome menu &#8942; &rarr; <em>Add to Home screen / Install app</em>).</li>
-        <li>Turn on <strong>Airplane Mode</strong>.</li>
-        <li>Close Chrome completely and open <strong>PartyGameFi</strong> from your Home screen.</li>
-        <li>Tap <strong>+1 Save</strong>, close the app completely, reopen it, and confirm your number is still there.</li>
-      </ol>
-    </section>
-  </main>
+    <!-- VIEW 3: ENDED GAME SUMMARY -->
+    <main id="summary-view" class="hidden">
+      <section class="card">
+        <div class="card-header">
+          <h2 id="summary-title">Game #1 Summary</h2>
+          <span class="badge ok">Completed</span>
+        </div>
+        <div id="summary-banner" class="winner-banner"></div>
+        <div id="summary-table-container"></div>
+        <div class="actions-row">
+          <button id="summary-new-game-btn" class="btn-primary" type="button">New Game</button>
+          <button id="summary-home-btn" class="btn-secondary" type="button">Home</button>
+        </div>
+      </section>
+    </main>
+  </div>
 
-  <script>
-    const STORAGE_KEY = "partygamefi_smoke_test_v1";
-
-    const netBadge = document.getElementById("net-badge");
-    const swBadge = document.getElementById("sw-badge");
-    const modeBadge = document.getElementById("mode-badge");
-    const installBtn = document.getElementById("install-btn");
-    const countEl = document.getElementById("count");
-    const lastSavedEl = document.getElementById("last-saved");
-    const incBtn = document.getElementById("inc-btn");
-    const resetBtn = document.getElementById("reset-btn");
-
-    function updateNetwork() {
-      if (navigator.onLine) {
-        netBadge.textContent = "Online";
-        netBadge.className = "badge ok";
-      } else {
-        netBadge.textContent = "Offline";
-        netBadge.className = "badge warn";
-      }
-    }
-
-    function updateDisplayMode() {
-      const isStandalone =
-        window.matchMedia("(display-mode: standalone)").matches ||
-        window.navigator.standalone === true;
-      modeBadge.textContent = isStandalone ? "Installed App" : "Browser Tab";
-      modeBadge.className = isStandalone ? "badge ok" : "badge warn";
-    }
-
-    function loadState() {
-      try {
-        const raw = localStorage.getItem(STORAGE_KEY);
-        if (!raw) return { count: 0, savedAt: null };
-        return JSON.parse(raw);
-      } catch {
-        return { count: 0, savedAt: null };
-      }
-    }
-
-    function saveState(state) {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-      renderState(state);
-    }
-
-    function renderState(state) {
-      countEl.textContent = String(state.count);
-      lastSavedEl.textContent = state.savedAt
-        ? `Last saved: ${state.savedAt}`
-        : "Not saved yet";
-    }
-
-    let state = loadState();
-    renderState(state);
-
-    incBtn.addEventListener("click", () => {
-      state = {
-        count: state.count + 1,
-        savedAt: new Date().toLocaleTimeString(),
-      };
-      saveState(state);
-    });
-
-    resetBtn.addEventListener("click", () => {
-      state = { count: 0, savedAt: null };
-      localStorage.removeItem(STORAGE_KEY);
-      renderState(state);
-    });
-
-    let deferredPrompt = null;
-    window.addEventListener("beforeinstallprompt", (event) => {
-      event.preventDefault();
-      deferredPrompt = event;
-      installBtn.style.display = "block";
-    });
-
-    installBtn.addEventListener("click", async () => {
-      if (!deferredPrompt) return;
-      deferredPrompt.prompt();
-      await deferredPrompt.userChoice;
-      deferredPrompt = null;
-      installBtn.style.display = "none";
-    });
-
-    window.addEventListener("online", updateNetwork);
-    window.addEventListener("offline", updateNetwork);
-    updateNetwork();
-    updateDisplayMode();
-
-    if ("serviceWorker" in navigator) {
-      window.addEventListener("load", async () => {
-        try {
-          const reg = await navigator.serviceWorker.register("./sw.js");
-          await navigator.serviceWorker.ready;
-          swBadge.textContent = "Ready (Offline OK)";
-          swBadge.className = "badge ok";
-          reg.update?.();
-        } catch (err) {
-          swBadge.textContent = "Failed";
-          swBadge.className = "badge bad";
-          console.error("SW registration failed:", err);
-        }
-      });
-    } else {
-      swBadge.textContent = "Unsupported";
-      swBadge.className = "badge bad";
-    }
-  </script>
+  <script src="./app.js"></script>
 </body>
 </html>
