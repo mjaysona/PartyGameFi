@@ -382,7 +382,7 @@
     return rows;
   }
 
-  function renderScoreTable(rows, emptyText, showId = true, showReplaceCol = false) {
+  function renderScoreTable(rows, emptyText, showId = true, showX10Col = false) {
     if (!rows.length) {
       return `<div class="empty">${escapeHtml(emptyText)}</div>`;
     }
@@ -391,15 +391,15 @@
       .map((r) => {
         const isLeader = maxWins > 0 && r.wins === maxWins;
         const winnings = typeof r.winnings === "number" ? r.winnings : 0;
-        let replaceCell = "";
-        if (showReplaceCol) {
+        let x10Cell = "";
+        if (showX10Col) {
+          const p = getPlayerById(r.id);
           if (isPlayerQueued(r.id)) {
-            replaceCell = `<td class="col-replace"><span class="pill-inline pill-queued" style="margin-left:0;">Queued</span></td>`;
+            x10Cell = `<td class="col-replace"><span class="pill-inline pill-queued" style="margin-left:0;">Queued</span></td>`;
+          } else if (p && (p.overCap || p.cycleWins >= WIN_CAP)) {
+            x10Cell = `<td class="col-replace"><button type="button" class="btn-danger btn-sm" data-queue-id="${r.id}">Queue</button></td>`;
           } else {
-            const rank = getReplacementPriorityRank(r.id);
-            replaceCell = rank
-              ? `<td class="col-replace"><span class="pill-inline pill-overcap" style="margin-left:0;">#${rank}</span></td>`
-              : `<td class="col-replace">—</td>`;
+            x10Cell = `<td class="col-replace">—</td>`;
           }
         }
         return `
@@ -408,7 +408,7 @@
             <td>${escapeHtml(r.name)}${isLeader ? " ★" : ""}</td>
             <td class="col-wins">${r.wins}</td>
             <td class="col-peso">${formatPeso(winnings)}</td>
-            ${replaceCell}
+            ${x10Cell}
           </tr>
         `;
       })
@@ -422,7 +422,7 @@
             <th>Player</th>
             <th class="col-wins">Wins</th>
             <th class="col-peso">Won (₱)</th>
-            ${showReplaceCol ? `<th class="col-replace">Replace</th>` : ""}
+            ${showX10Col ? `<th class="col-replace">x10</th>` : ""}
           </tr>
         </thead>
         <tbody>${body}</tbody>
@@ -729,6 +729,18 @@
   lobbyQueueList.addEventListener("click", handleQueueListClick);
   gameQueueList.addEventListener("click", handleQueueListClick);
 
+  liveScoreboardContainer.addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-queue-id]");
+    if (!btn) return;
+    const id = Number(btn.getAttribute("data-queue-id"));
+    const player = getPlayerById(id);
+    if (!player || isPlayerQueued(id)) return;
+    enqueuePlayer(id);
+    saveState();
+    showNotice(`Moved #${player.id} ${player.name} to the queue.`, "warn");
+    render();
+  });
+
   // Reusable custom confirmation popup (replaces native confirm/alert)
   let confirmResolver = null;
 
@@ -890,9 +902,9 @@
     const player = getPlayerById(selectedId);
     if (!player) return;
 
-    // If player already reached 10+ wins before this round, ALWAYS ask BEFORE recording another win
-    // (even if they were previously allowed to continue) so they can be replaced at any time.
-    if (player.cycleWins >= WIN_CAP && !isPlayerQueued(player.id)) {
+    // If player already reached 10+ wins before this round and hasn't been allowed to continue yet,
+    // ask once before recording another win; once allowed (overCap), stop showing the pop-up.
+    if (player.cycleWins >= WIN_CAP && !isPlayerQueued(player.id) && !player.overCap) {
       const choice = await showCapModal(player);
       if (choice === "queue") {
         enqueuePlayer(player.id);
@@ -905,10 +917,8 @@
         render();
         return;
       }
-      if (!player.overCap) {
-        player.overCap = true;
-        player.reachedCapAt = Date.now();
-      }
+      player.overCap = true;
+      player.reachedCapAt = Date.now();
     }
 
     game.wins[selectedId] = (game.wins[selectedId] || 0) + 1;
@@ -931,19 +941,12 @@
         player.overCap = true;
         player.reachedCapAt = Date.now();
         saveState();
-        const rank = getReplacementPriorityRank(player.id);
         showNotice(
-          `#${player.id} ${player.name} allowed to continue (Replace priority #${rank} when a new player joins).`,
+          `#${player.id} ${player.name} allowed to continue. Use the Queue button in x10 anytime to queue them.`,
           "ok"
         );
       }
       render();
-    } else if (player.overCap && !isPlayerQueued(player.id)) {
-      const rank = getReplacementPriorityRank(player.id);
-      showNotice(
-        `Win recorded: #${player.id} ${player.name} now has ${player.cycleWins} total wins (Replace priority #${rank}).`,
-        "warn"
-      );
     } else {
       showNotice(
         `Round ${game.rounds.length} win recorded for #${player.id} ${player.name}!`,
